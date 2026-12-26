@@ -9,6 +9,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import stat
 import tempfile
@@ -103,17 +104,17 @@ class WorkspaceSecurity(unittest.TestCase):
         self.assertGreaterEqual(len(detail['audit']),4)
         report=reopened.report(case)
         self.assertEqual(report['sha256'],hashlib.sha256(canon(report['report']).encode()).hexdigest())
-        with sqlite3.connect(self.path) as c:
+        with closing(sqlite3.connect(self.path)) as c, c:
             c.execute('UPDATE imports SET raw=? WHERE id=?',(RAW+b'x',first['import_id']))
         with self.assertRaises(InputError): reopened.source(first['id'])
         with self.assertRaises(InputError): reopened.report(case)
-        with sqlite3.connect(self.path) as c:
+        with closing(sqlite3.connect(self.path)) as c, c:
             c.execute('UPDATE imports SET raw=? WHERE id=?',(RAW,first['import_id']))
         self.assertEqual(reopened.report(case)['sha256'],report['sha256'])
 
     def test_normalized_index_mutation_fails_closed(self):
         first,_=self.populate(); case=self.w.case(first['id'],'Fixture case')['case']['id']
-        with sqlite3.connect(self.path) as c:
+        with closing(sqlite3.connect(self.path)) as c, c:
             c.execute('UPDATE events SET summary=?,src=? WHERE id=?',('changed evidence','198.51.100.99',first['id']))
         # Raw and record hashes are intentionally untouched. The normalized
         # projection must not be presented as verified or silently omitted.
@@ -126,11 +127,11 @@ class WorkspaceSecurity(unittest.TestCase):
 
     def test_deleted_or_mis_scoped_normalized_events_cannot_silently_omit_evidence(self):
         first,_=self.populate()
-        with sqlite3.connect(self.path) as c:
+        with closing(sqlite3.connect(self.path)) as c, c:
             c.execute("UPDATE events SET site='site-b' WHERE id=?",(first['id'],))
         with self.assertRaises(InputError):self.w.search('site-a','ip',IP,START,END)
         with self.assertRaises(InputError):self.w.search('site-b','ip',IP,START,END)
-        with sqlite3.connect(self.path) as c:
+        with closing(sqlite3.connect(self.path)) as c, c:
             c.execute("UPDATE events SET site='site-a' WHERE id=?",(first['id'],))
             c.execute('DELETE FROM events WHERE id=?',(first['id'],))
         with self.assertRaises(InputError):self.w.search('site-a','all','',START,END)
@@ -235,10 +236,17 @@ class LoopbackSecurity(unittest.TestCase):
         auth=self.login()
         # Reserve the known disposable server's local admission slots instead
         # of sending a burst or holding numerous sockets open.
-        for _ in range(MAX_CONNECTIONS):self.assertTrue(self.httpd.slots.acquire(blocking=False))
-        try:self.assertEqual(self.request('/api/overview',headers=auth)[0],503)
+        acquired=0
+        try:
+            # The preceding login response may reach the client just before
+            # its worker's finally block returns a slot. Wait strictly bounded
+            # for that teardown rather than racing it on a faster client.
+            for _ in range(MAX_CONNECTIONS):
+                self.assertTrue(self.httpd.slots.acquire(timeout=2))
+                acquired+=1
+            self.assertEqual(self.request('/api/overview',headers=auth)[0],503)
         finally:
-            for _ in range(MAX_CONNECTIONS):self.httpd.slots.release()
+            for _ in range(acquired):self.httpd.slots.release()
         self.assertEqual(self.request('/api/overview',headers=auth)[0],200)
 
 

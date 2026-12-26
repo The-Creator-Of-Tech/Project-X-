@@ -8,6 +8,7 @@ import secrets
 import socket
 import sqlite3
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
@@ -34,6 +35,25 @@ class LocalServer(ThreadingHTTPServer):
         if not self.slots.acquire(blocking=False):
             body=b'{"error":"Server busy; retry later."}'
             try:
+                # Give a complete, already-arriving request header a short,
+                # strictly bounded drain before sending 503. Closing a TCP
+                # connection with unread request bytes can reset the response
+                # on Windows. Never parse/execute a saturated request, read
+                # more than 8 KiB, or wait for a declared request body.
+                deadline = time.monotonic() + 0.15
+                prefix = bytearray()
+                while len(prefix) < 8192 and b"\r\n\r\n" not in prefix:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    request.settimeout(remaining)
+                    try:
+                        chunk = request.recv(min(2048, 8192 - len(prefix)))
+                    except (TimeoutError, OSError):
+                        break
+                    if not chunk:
+                        break
+                    prefix.extend(chunk)
                 request.settimeout(0.15)
                 request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: "+str(len(body)).encode()+b"\r\n\r\n"+body)
             except OSError:

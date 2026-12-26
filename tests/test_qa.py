@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import ipaddress
 import json
+from contextlib import closing
 import sqlite3
 import struct
 import tempfile
@@ -172,18 +173,18 @@ class CoreQA(unittest.TestCase):
 
     def test_tampered_indexed_observation_and_artifact_metadata_detected(self):
         r=self.add("zeek",lines(zeek()));e=self.event()
-        with sqlite3.connect(self.path) as c:c.execute("UPDATE events SET summary=? WHERE id=?",("Altered fixture projection",e["id"]))
+        with closing(sqlite3.connect(self.path)) as c, c:c.execute("UPDATE events SET summary=? WHERE id=?",("Altered fixture projection",e["id"]))
         with self.assertRaises(InputError):self.search()
-        with sqlite3.connect(self.path) as c:c.execute("UPDATE events SET summary=? WHERE id=?",(e["summary"],e["id"]))
+        with closing(sqlite3.connect(self.path)) as c, c:c.execute("UPDATE events SET summary=? WHERE id=?",(e["summary"],e["id"]))
         self.assertEqual(self.search()["total"],1)
-        with sqlite3.connect(self.path) as c:c.execute("UPDATE imports SET name=? WHERE id=?",("wrong-source-name",r["id"]))
+        with closing(sqlite3.connect(self.path)) as c, c:c.execute("UPDATE imports SET name=? WHERE id=?",("wrong-source-name",r["id"]))
         with self.assertRaises(InputError):self.w.source(e["id"])
         with self.assertRaises(InputError):self.add("zeek",lines(zeek()))
 
     def test_raw_artifact_tamper_rejected_before_case_export(self):
         r=self.add("zeek",lines(zeek()));e=self.event()
         cid=self.w.case(e["id"],"Fictional case")["case"]["id"]
-        with sqlite3.connect(self.path) as c:c.execute("UPDATE imports SET raw=? WHERE id=?",(b"changed fictional bytes",r["id"]))
+        with closing(sqlite3.connect(self.path)) as c, c:c.execute("UPDATE imports SET raw=? WHERE id=?",(b"changed fictional bytes",r["id"]))
         for call in (lambda:self.w.source(e["id"]),lambda:self.w.assist(cid),lambda:self.w.report(cid)):
             with self.assertRaises(InputError):call()
     def test_normalized_observation_tamper_not_verified(self):
@@ -191,7 +192,7 @@ class CoreQA(unittest.TestCase):
         cid=self.w.case(e["id"],"Fictional case")["case"]["id"]
         # Original source bytes and reference digests unchanged. Alter only a
         # normalized field in the disposable DB, mimicking accidental corruption.
-        with sqlite3.connect(self.path) as c:c.execute("UPDATE events SET summary=? WHERE id=?",("False normalized observation",e["id"]))
+        with closing(sqlite3.connect(self.path)) as c, c:c.execute("UPDATE events SET summary=? WHERE id=?",("False normalized observation",e["id"]))
         for label,call in (("source",lambda:self.w.source(e["id"])),("assistant",lambda:self.w.assist(cid)),("report",lambda:self.w.report(cid))):
             with self.subTest(label=label):
                 with self.assertRaises(InputError):call()

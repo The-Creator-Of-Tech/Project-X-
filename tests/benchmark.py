@@ -1,5 +1,6 @@
 """Synthetic authenticated loopback benchmark. python tests/benchmark.py"""
 import argparse, base64, concurrent.futures, hashlib, http.client, json, math
+from contextlib import closing
 import sqlite3, statistics, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -93,7 +94,7 @@ def run(path, rows, batches, workers):
         assert a["total"] == b["total"] == expected
         assert len(a["events"]) == len(b["events"]) == 50
         assert not ({r["id"] for r in a["events"]} & {r["id"] for r in b["events"]})
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             index = db.execute("EXPLAIN QUERY PLAN SELECT * FROM events WHERE site=? AND host=? AND time>=? AND time<=? ORDER BY time,id LIMIT 50",
                                ("bench", "host-1", "2026-01-01", "2027-01-01")).fetchall()
             assert any("USING INDEX" in row[3] for row in index), index
@@ -137,7 +138,7 @@ def run(path, rows, batches, workers):
             source = measure("evidence_integrity", lambda: client("/api/source?" + urlencode({"id": evidence["id"]})))
             assert source["verified"] and source["artifact_digest"] == hashlib.sha256(fixtures[0]).hexdigest()
             assert source["record_digest"] == hashlib.sha256(source["content"].encode()).hexdigest()
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     finally:
         httpd.shutdown()

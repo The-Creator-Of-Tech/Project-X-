@@ -1,0 +1,50 @@
+{
+  "scope": "synthetic single-host loopback; not a capacity or production SLA claim",
+  "python": "3.12.16",
+  "sqlite": "3.55.0",
+  "final_rows": 60000,
+  "workers": 4,
+  "search_503": 0,
+  "unexpected_errors": [],
+  "host_query_plan": [
+    "SEARCH events USING INDEX event_time (site=? AND time>? AND time<?)",
+    "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+  ],
+  "milliseconds": {
+    "import": {
+      "n": 6,
+      "p50": 616.09,
+      "p95": 1742.02
+    },
+    "indexed_search": {
+      "n": 20,
+      "p50": 22.55,
+      "p95": 31.81
+    },
+    "pagination": {
+      "n": 2,
+      "p50": 119.35,
+      "p95": 147.09
+    },
+    "concurrent_indexed_search": {
+      "n": 30,
+      "p50": 28.1,
+      "p95": 742.94
+    },
+    "restart_and_session": {
+      "n": 1,
+      "p50": 1.96,
+      "p95": 1.96
+    },
+    "duplicate_import": {
+      "n": 1,
+      "p50": 210.47,
+      "p95": 210.47
+    },
+    "evidence_integrity": {
+      "n": 12,
+      "p50": 151.9,
+      "p95": 182.21
+    }
+  }
+}
